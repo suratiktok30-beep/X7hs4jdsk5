@@ -1,0 +1,3 @@
+CREATE OR REPLACE FUNCTION launcher_me(p_discord TEXT) RETURNS JSONB LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$ SELECT jsonb_build_object('persona', COALESCE(u.persona_name, u.username), 'club', c.club_name, 'abbr', c.club_abbr, 'badge', c.badge_id, 'coins', c.coins, 'division', c.division, 'cards', (SELECT COUNT(*) FROM items i WHERE i.club_id = c.id)) FROM users u JOIN clubs c ON c.user_id = u.id WHERE u.username = 'discord:' || p_discord AND COALESCE(c.club_name, '') <> '' LIMIT 1 $$;
+REVOKE EXECUTE ON FUNCTION launcher_me(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION launcher_me(TEXT) TO anon, authenticated, service_role;
