@@ -15,9 +15,18 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="bg.jpg;p1.jpg;p2.jpg;p3.jpg;logo.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the server (with certs and patcher) goes inside this exe -->
+    <ProjectReference Include="..\LocalFUT16.csproj" />
+    <!-- game data the server reads -->
+    <EmbeddedResource Include="..\*.csv;..\*.tsv;..\club_identity_catalog.json;..\mode.txt;..\no_intro.txt;..\p2p.txt;..\matchreply.txt;..\scan.txt;..\tour_count.txt;..\icons_flag.txt" Exclude="..\male_players.csv;..\players_16.csv" LogicalName="data/%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="..\FUTDB\**\*" LogicalName="data/FUTDB/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="..\fut_assets\**\*" LogicalName="data/fut_assets/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 </Project>

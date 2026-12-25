@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace Impulsum16;
 
-static class Program { [STAThread] static void Main() { ApplicationConfiguration.Initialize(); Application.Run(new MainForm()); } }
+static class Program { [STAThread] static void Main(string[] args) { if (args.Length > 0 && args[0] == "--server") { ServerHost.Run(args); return; } ApplicationConfiguration.Initialize(); Application.Run(new MainForm()); } }
 
 record Club(string Persona, string Name, string Abbr, long Coins, int Cards, int Div);
 
@@ -46,7 +46,7 @@ class MainForm : Form
 
     string F(string n) => Path.Combine(Dir, n);     // next to the exe (server folder, patches)
     static string D(string n) => Path.Combine(Data, n);   // settings that must survive updates
-    const string AppVersion = "1.0.3";   // version of this launcher build: bump it together with "version" in version.json
+    const string AppVersion = "1.0.4";   // version of this launcher build: bump it together with "version" in version.json
     string LocalVersion
     {
         get
@@ -78,7 +78,7 @@ class MainForm : Form
         try
         {
             var asm = typeof(MainForm).Assembly;
-            var n = asm.GetManifestResourceNames().FirstOrDefault(x => x.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+            var n = asm.GetManifestResourceNames().FirstOrDefault(x => !x.StartsWith("data/") && x.EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
             if (n == null) return null;
             using var s = asm.GetManifestResourceStream(n)!; using var b = new Bitmap(s); return new Bitmap(b);
         }
@@ -314,7 +314,7 @@ class MainForm : Form
             var exeVer = d.RootElement.TryGetProperty("exeVersion", out var ev) ? ev.GetString() : remoteVer;
             needExe = !string.IsNullOrEmpty(exeUrl) && Version.Parse(exeVer!) > Version.Parse(AppVersion);
             // files: when there is a newer version, or the server was never downloaded
-            needPatch = !string.IsNullOrEmpty(patchUrl) && (Version.Parse(remoteVer!) > Version.Parse(LocalVersion) || !File.Exists(F(Path.Combine("server", "LocalFUT16.exe"))));
+            needPatch = !string.IsNullOrEmpty(patchUrl) && (Version.Parse(remoteVer!) > Version.Parse(LocalVersion) || !File.Exists(D("impulsum_version.txt")));
             needsUpdate = needExe || needPatch;
         }
         catch (Exception e) { info.Text = "Update check failed: " + e.Message; needsUpdate = needExe = needPatch = false; }
@@ -324,10 +324,15 @@ class MainForm : Form
     Process? srv;
     void StartServer(string serverIp)
     {
-        string exe = F(Path.Combine("server", "LocalFUT16.exe"));
-        if (!File.Exists(exe) || (serverIp != "127.0.0.1" && serverIp != "localhost")) return;
-        if (Process.GetProcessesByName("LocalFUT16").Length > 0) return;
-        srv = Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
+        if (serverIp != "127.0.0.1" && serverIp != "localhost") return;
+        if (srv is { HasExited: false }) return;
+        string home = D("data");
+        ServerHost.Unpack(home);
+        File.WriteAllText(Path.Combine(home, "game_dir.txt"), Path.GetDirectoryName(game)!);
+        var si = new ProcessStartInfo(Environment.ProcessPath!, $"--server {Environment.ProcessId}") { WorkingDirectory = home, CreateNoWindow = true, UseShellExecute = false };
+        si.Environment["IMPULSUM_HOME"] = home;
+        srv = Process.Start(si);
+        if (srv != null && srv.WaitForExit(3000)) throw new Exception("Server stopped. See %AppData%\\Impulsum16\\data\\server.log");
     }
     void StopServer() { try { if (srv is { HasExited: false }) srv.Kill(true); } catch { } srv = null; }
 
@@ -405,8 +410,9 @@ class MainForm : Form
                 foreach (var en in z.Entries)
                 {
                     string rel = en.FullName.Replace('\\', '/'); if (rel.EndsWith("/")) continue;
-                    string baseDir = Dir;
-                    if (rel.StartsWith("game/", StringComparison.OrdinalIgnoreCase)) { baseDir = gameDir; rel = rel.Substring(5); }
+                    // only game files are unpacked; the server is already inside this exe
+                    if (!rel.StartsWith("game/", StringComparison.OrdinalIgnoreCase)) continue;
+                    string baseDir = gameDir; rel = rel.Substring(5);
                     string dest = Path.GetFullPath(Path.Combine(baseDir, rel));
                     if (!dest.StartsWith(Path.GetFullPath(baseDir), StringComparison.OrdinalIgnoreCase)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
