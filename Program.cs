@@ -11,7 +11,7 @@ namespace Impulsum16;
 
 static class Program { [STAThread] static void Main() { ApplicationConfiguration.Initialize(); Application.Run(new MainForm()); } }
 
-record Club(string Persona, string Name, string Abbr, long Coins);
+record Club(string Persona, string Name, string Abbr, long Coins, int Cards, int Div);
 
 class MainForm : Form
 {
@@ -46,7 +46,7 @@ class MainForm : Form
 
     string F(string n) => Path.Combine(Dir, n);     // next to the exe (server folder, patches)
     static string D(string n) => Path.Combine(Data, n);   // settings that must survive updates
-    const string AppVersion = "1.0.4";   // version of this launcher build: bump it together with "version" in version.json
+    const string AppVersion = "1.0.3";   // version of this launcher build: bump it together with "version" in version.json
     string LocalVersion
     {
         get
@@ -61,15 +61,10 @@ class MainForm : Form
     static readonly Color Gold = Color.FromArgb(233, 168, 28), Mut = Color.FromArgb(211, 222, 239), Ink = Color.FromArgb(11, 20, 36), Blurple = Color.FromArgb(88, 101, 242);
     static readonly string HeadFam = FontFamily.Families.Any(f => f.Name == "Bahnschrift") ? "Bahnschrift" : "Segoe UI";
     readonly Dictionary<string, Font> fonts = new();
-    Bitmap? bg, logo, coin, back, hero; int heroFor = -1; readonly Bitmap?[] players = new Bitmap?[3]; int pi = -1; Scr lastScr = (Scr)(-1);
+    Bitmap? bg, logo; readonly Bitmap?[] players = new Bitmap?[3]; int pi = -1; Scr lastScr = (Scr)(-1);
     readonly Random rnd = new(7); const int N = 170;
     readonly float[] sx = new float[N], sy = new float[N], sv = new float[N], sd = new float[N], sz = new float[N]; readonly int[] sa = new int[N];
-    bool running = true;
-    float view = 1, offX, offY;               // 960x600 design space -> real screen
-    Rectangle rMin, rClose;
-    readonly Stopwatch session = new();       // runs while FIFA 16 is open
-    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
-    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 33 };
     Rectangle rBtn, rBtn2, rSet, rOut;
 
     Font Fn(bool head, float px, bool bold = true)
@@ -120,55 +115,29 @@ class MainForm : Form
 
     public MainForm()
     {
-        Text = "IMPULSUM 16"; ClientSize = new Size(W, H); FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; WindowState = FormWindowState.Maximized; KeyPreview = true;
-        try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
+        Text = "IMPULSUM 16"; ClientSize = new Size(W, H); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(11, 20, 36); DoubleBuffered = true;
         try { Directory.CreateDirectory(Data); foreach (var n in new[] { "impulsum_game.txt", "impulsum_server.txt", "impulsum_version.txt" }) if (!File.Exists(D(n)) && File.Exists(F(n))) File.Copy(F(n), D(n)); } catch { }
         ip.Text = File.Exists(D("impulsum_server.txt")) ? File.ReadAllText(D("impulsum_server.txt")).Trim() : "127.0.0.1";
-        bg = Res("bg.jpg"); logo = Res("logo.png"); coin = Res("coin.png");
+        bg = Res("bg.jpg"); logo = Res("logo.png");
         players[0] = MakePlayer(Res("p1.jpg"), .15f); players[1] = MakePlayer(Res("p2.jpg"), .10f); players[2] = MakePlayer(Res("p3.jpg"), .18f);
         for (int i = 0; i < N; i++) { sx[i] = rnd.Next(0, W); sy[i] = rnd.Next(0, H); sv[i] = 4f + (float)rnd.NextDouble() * 5f; sd[i] = (rnd.Next(2) == 0 ? -1 : 1) * (.5f + (float)rnd.NextDouble() * 1.5f); sz[i] = 2f + rnd.Next(5); sa[i] = 130 + rnd.Next(110); }
+        timer.Tick += (_, _) => Tick(); timer.Start();
         btn2.Click += async (_, _) => await CheckDiscord();
-        Shown += async (_, _) => { _ = Animate(); await CheckUpdate(); await TryStoredLogin(); };
-        KeyDown += (_, k) => { if (k.KeyCode == Keys.Escape) WindowState = FormWindowState.Minimized; };
-        FormClosing += (_, _) => { running = false; SavePlayTime(); StopServer(); CleanHosts(); };
+        Shown += async (_, _) => { await CheckUpdate(); await TryStoredLogin(); };
+        FormClosing += (_, _) => { timer.Stop(); StopServer(); CleanHosts(); };
     }
 
-    // 60 fps loop; movement is scaled by real elapsed time so speed stays the same if a frame is late
-    async Task Animate()
+    void Tick()
     {
-        const double frame = 1000.0 / 60;
-        timeBeginPeriod(1);
-        var clock = Stopwatch.StartNew(); double last = 0, next = 0;
-        while (running && !IsDisposed)
+        for (int i = 0; i < N; i++)
         {
-            double now = clock.Elapsed.TotalMilliseconds;
-            float k = (float)Math.Min((now - last) / 33.0, 3); last = now;   // speeds were tuned for 33 ms steps
-            for (int i = 0; i < N; i++)
-            {
-                sy[i] += sv[i] * k; sx[i] += sd[i] * k;
-                if (sy[i] > H + 6) { sy[i] = -8; sx[i] = rnd.Next(0, W); }
-                if (sx[i] < -10) sx[i] = W + 5; else if (sx[i] > W + 10) sx[i] = -5;
-            }
-            if (Cur != lastScr) { lastScr = Cur; PickPlayer(); }
-            if (WindowState != FormWindowState.Minimized) Refresh();
-            next = Math.Max(next + frame, clock.Elapsed.TotalMilliseconds);
-            await Task.Delay(Math.Max(1, (int)(next - clock.Elapsed.TotalMilliseconds)));
+            sy[i] += sv[i]; sx[i] += sd[i];
+            if (sy[i] > H + 6) { sy[i] = -8; sx[i] = rnd.Next(0, W); }
+            if (sx[i] < -10) sx[i] = W + 5; else if (sx[i] > W + 10) sx[i] = -5;
         }
-        timeEndPeriod(1);
-    }
-
-    // ---------------- hours played (saved on this PC, per Discord account) ----------------
-    string PlayFile => D($"playtime_{did}.txt");
-    string? savedFor; double savedSec;       // cached so painting doesn't read the disk every frame
-    double SavedSeconds() { if (savedFor != did) { savedFor = did; savedSec = ReadSeconds(); } return savedSec; }
-    double ReadSeconds() { try { return double.Parse(File.ReadAllText(PlayFile), System.Globalization.CultureInfo.InvariantCulture); } catch { return 0; } }
-    void SavePlayTime()
-    {
-        if (did == null || session.Elapsed.TotalSeconds < 1) return;
-        double total = SavedSeconds() + session.Elapsed.TotalSeconds;
-        try { File.WriteAllText(PlayFile, total.ToString(System.Globalization.CultureInfo.InvariantCulture)); savedSec = total; } catch { return; }
-        if (session.IsRunning) session.Restart(); else session.Reset();
+        if (Cur != lastScr) { lastScr = Cur; PickPlayer(); }
+        Invalidate();
     }
 
     // ---------------- painting ----------------
@@ -195,16 +164,17 @@ class MainForm : Form
         using var br = new SolidBrush(on ? fg : Color.FromArgb(170, fg)); using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(text, Fn(true, px), br, r, sf);
     }
-    void Clock(Graphics g, float x, float y)
+    void Crystal(Graphics g, float x, float y, Color light, Color dark)
     {
-        using var pen = new Pen(Gold, 4) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        g.DrawEllipse(pen, x, y, 46, 46);
-        g.DrawLine(pen, x + 23, y + 23, x + 23, y + 10); g.DrawLine(pen, x + 23, y + 23, x + 33, y + 28);
+        PointF[] P(float k, float ox, float oy) => new[] { new PointF(x + ox + 23 * k, y + oy), new PointF(x + ox + 46 * k, y + oy + 16 * k), new PointF(x + ox + 39 * k, y + oy + 53 * k), new PointF(x + ox + 7 * k, y + oy + 53 * k), new PointF(x + ox, y + oy + 16 * k) };
+        using (var gl = new SolidBrush(Color.FromArgb(55, dark))) g.FillPolygon(gl, P(1.35f, -8, -9));
+        using var br = new LinearGradientBrush(new RectangleF(x, y, 46, 53), light, dark, 60f);
+        g.FillPolygon(br, P(1, 0, 0));
     }
-    void Stat(Graphics g, float x, float y, float room, string val, string name)
+    void Stat(Graphics g, float x, float y, Color light, Color dark, string val, string name)
     {
-        float px = 28; while (px > 14 && g.MeasureString(val, Fn(true, px)).Width > room) px -= 2;
-        Txt(g, val, Fn(true, px), Color.White, x, y + 2); Txt(g, name, Fn(false, 12, false), Mut, x + 1, y + 36);
+        Crystal(g, x, y, light, dark);
+        Txt(g, val, Fn(true, 28), Color.White, x + 56, y + 2); Txt(g, name, Fn(false, 12, false), Mut, x + 57, y + 34);
     }
     void Shield(Graphics g, float x, float y, string abbr)
     {
@@ -217,57 +187,26 @@ class MainForm : Form
         using var tb = new SolidBrush(Ink); g.DrawString(abbr, Fn(true, 20), tb, new RectangleF(x + 4, y + 14, 50, 30), sf);
     }
 
-    // background layers are drawn once at screen size and reused, which is what makes 60 fps possible full screen
-    void BuildScene()
-    {
-        int cw = Math.Max(1, ClientSize.Width), ch = Math.Max(1, ClientSize.Height);
-        view = Math.Min((float)cw / W, (float)ch / H); offX = (cw - W * view) / 2; offY = (ch - H * view) / 2;
-        back?.Dispose(); back = new Bitmap(cw, ch, PixelFormat.Format32bppPArgb);
-        using var g = Graphics.FromImage(back);
-        g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        if (bg != null)
-        {
-            float s = Math.Max((float)cw / bg.Width, (float)ch / bg.Height), sw = cw / s, sh = ch / s;
-            g.DrawImage(bg, new Rectangle(0, 0, cw, ch), new RectangleF((bg.Width - sw) / 2, (bg.Height - sh) / 2, sw, sh), GraphicsUnit.Pixel);
-        }
-        using (var ov = new LinearGradientBrush(new Rectangle(0, 0, cw, ch), Color.FromArgb(64, 8, 16, 31), Color.FromArgb(102, 8, 16, 31), 90f)) g.FillRectangle(ov, 0, 0, cw, ch);
-        g.TranslateTransform(offX, offY); g.ScaleTransform(view, view);
-        using var gp = new GraphicsPath(); gp.AddEllipse(-20, 60, 480, 480);
-        using var pg = new PathGradientBrush(gp) { CenterColor = Color.FromArgb(68, 233, 168, 28), SurroundColors = new[] { Color.FromArgb(0, 233, 168, 28) } };
-        g.FillPath(pg, gp);
-        heroFor = -1;
-    }
-    void BuildHero()
-    {
-        heroFor = pi; hero?.Dispose(); hero = null;
-        if (pi < 0 || players[pi] == null) return;
-        hero = new Bitmap(Math.Max(1, (int)(450 * view)), Math.Max(1, (int)(600 * view)), PixelFormat.Format32bppPArgb);
-        using var g = Graphics.FromImage(hero); g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.DrawImage(players[pi]!, 0, 0, hero.Width, hero.Height);
-    }
-
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics; int cw = ClientSize.Width, ch = ClientSize.Height;
-        if (cw < 1 || ch < 1) return;
-        if (back == null || back.Width != cw || back.Height != ch) BuildScene();
-        if (heroFor != pi) BuildHero();
-        g.CompositingMode = CompositingMode.SourceCopy; g.DrawImageUnscaled(back!, 0, 0); g.CompositingMode = CompositingMode.SourceOver;
-        if (hero != null) g.DrawImageUnscaled(hero, (int)offX, (int)offY);
-        g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        g.TranslateTransform(offX, offY); g.ScaleTransform(view, view);
-        // snow covers the whole screen, including any side margins
-        float fx = cw / view / W, fy = ch / view / H, left = -offX / view, top = -offY / view;
-        using (var snowBr = new SolidBrush(Color.White)) for (int i = 0; i < N; i++) { snowBr.Color = Color.FromArgb(sa[i], 255, 255, 255); g.FillEllipse(snowBr, left + sx[i] * fx, top + sy[i] * fy, sz[i], sz[i]); }
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        if (bg != null)
+        {
+            float s = Math.Max((float)W / bg.Width, (float)H / bg.Height), sw = W / s, sh = H / s;
+            g.DrawImage(bg, new Rectangle(0, 0, W, H), new RectangleF((bg.Width - sw) / 2, (bg.Height - sh) / 2, sw, sh), GraphicsUnit.Pixel);
+        }
+        using (var ov = new LinearGradientBrush(new Rectangle(0, 0, W, H), Color.FromArgb(64, 8, 16, 31), Color.FromArgb(102, 8, 16, 31), 90f)) g.FillRectangle(ov, 0, 0, W, H);
+        using (var gp = new GraphicsPath())
+        {
+            gp.AddEllipse(-20, 60, 480, 480);
+            using var pg = new PathGradientBrush(gp) { CenterColor = Color.FromArgb(68, 233, 168, 28), SurroundColors = new[] { Color.FromArgb(0, 233, 168, 28) } };
+            g.FillPath(pg, gp);
+        }
+        if (pi >= 0 && players[pi] != null) g.DrawImage(players[pi]!, 0, 0, 450, 600);
+        using (var snowBr = new SolidBrush(Color.White)) for (int i = 0; i < N; i++) { snowBr.Color = Color.FromArgb(sa[i], 255, 255, 255); g.FillEllipse(snowBr, sx[i], sy[i], sz[i], sz[i]); }
         rBtn = rBtn2 = rSet = rOut = Rectangle.Empty;
         switch (Cur) { case Scr.Login: PaintLogin(g); break; case Scr.Update: PaintUpdate(g); break; default: PaintMenu(g); break; }
-        g.ResetTransform();
-        using (var led = new LinearGradientBrush(new Rectangle(0, ch - 4, cw, 4), Gold, Color.White, 0f)) g.FillRectangle(led, 0, ch - 4, cw, 4);
-        // minimise / close (there is no title bar in full screen)
-        rMin = new Rectangle(cw - 104, 8, 44, 32); rClose = new Rectangle(cw - 52, 8, 44, 32);
-        using var wp = new Pen(Color.White, 2);
-        g.DrawLine(wp, rMin.X + 15, rMin.Y + 16, rMin.X + 29, rMin.Y + 16);
-        g.DrawLine(wp, rClose.X + 16, rClose.Y + 10, rClose.X + 28, rClose.Y + 22); g.DrawLine(wp, rClose.X + 28, rClose.Y + 10, rClose.X + 16, rClose.Y + 22);
+        using (var led = new LinearGradientBrush(new Rectangle(0, H - 3, W, 3), Gold, Color.White, 0f)) g.FillRectangle(led, 0, H - 3, W, 3);
     }
 
     void Logo(Graphics g, int x, int y, int s)
@@ -312,10 +251,10 @@ class MainForm : Form
         Glass(g, new Rectangle(480, 80, 430, 430));
         Txt(g, "IMPULSUM", Fn(true, 28), Color.White, 502, 98); Txt(g, "16", Fn(true, 28), Gold, 634, 98);
         var sc = new Rectangle(502, 146, 386, 88); using (var sp = Round(sc, 10)) { using var sb = new SolidBrush(Color.FromArgb(150, 10, 19, 34)); using var pn = new Pen(Color.FromArgb(40, 255, 255, 255)); g.FillPath(sb, sp); g.DrawPath(pn, sp); }
-        double hours = (SavedSeconds() + session.Elapsed.TotalSeconds) / 3600;
-        Clock(g, 520, 167); Stat(g, 576, 164, 90, hours.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), "HOURS PLAYED");
-        if (coin != null) { float cwid = 70, chgt = cwid * coin.Height / coin.Width; g.DrawImage(coin, 672, 190 - chgt / 2, cwid, chgt); }
-        Stat(g, 750, 164, 132, club?.Coins.ToString("N0") ?? "-", "COINS");
+        string a = club?.Cards.ToString("N0") ?? "-", b = club?.Coins.ToString("N0") ?? "-", c = club != null ? club.Div.ToString() : "-";
+        Stat(g, 520, 164, Color.FromArgb(184, 241, 255), Color.FromArgb(10, 107, 143), a, "CARDS");
+        Stat(g, 640, 164, Color.FromArgb(255, 231, 163), Color.FromArgb(138, 93, 0), b, "COINS");
+        Stat(g, 780, 164, Color.FromArgb(217, 198, 255), Color.FromArgb(74, 33, 168), c, "DIVISION");
         rBtn = new Rectangle(502, 254, 386, 112);
         Btn(g, rBtn, btn.Text, Gold, Ink, btn.Enabled, 44, true);
         rSet = new Rectangle(502, 384, 120, 28); rOut = new Rectangle(768, 384, 120, 28);
@@ -334,12 +273,10 @@ class MainForm : Form
         Txt(g, t, Fn(false, 13, false), Mut, 480, 560, 420, StringAlignment.Far);
     }
 
-    Point ToDesign(Point p) => new((int)((p.X - offX) / view), (int)((p.Y - offY) / view));
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        var at = ToDesign(e.Location);
-        bool hand = rMin.Contains(e.Location) || rClose.Contains(e.Location) || (rBtn.Contains(at) && btn.Enabled) || rBtn2.Contains(at) || rSet.Contains(at) || rOut.Contains(at);
+        bool hand = (rBtn.Contains(e.Location) && btn.Enabled) || rBtn2.Contains(e.Location) || rSet.Contains(e.Location) || rOut.Contains(e.Location);
         Cursor = hand ? Cursors.Hand : Cursors.Default;
     }
     protected override async void OnMouseDown(MouseEventArgs e)
@@ -348,13 +285,10 @@ class MainForm : Form
         try
         {
             if (e.Button != MouseButtons.Left) return;
-            if (rClose.Contains(e.Location)) { Close(); return; }
-            if (rMin.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
-            var at = ToDesign(e.Location);
-            if (rBtn.Contains(at) && btn.Enabled) await OnClick();
-            else if (rBtn2.Contains(at)) await CheckDiscord();
-            else if (rSet.Contains(at)) ShowSettings(e.Location);
-            else if (rOut.Contains(at)) LogOut();
+            if (rBtn.Contains(e.Location) && btn.Enabled) await OnClick();
+            else if (rBtn2.Contains(e.Location)) await CheckDiscord();
+            else if (rSet.Contains(e.Location)) ShowSettings(e.Location);
+            else if (rOut.Contains(e.Location)) LogOut();
         }
         catch (Exception ex) { info.Text = ex.Message; }
     }
@@ -412,11 +346,10 @@ class MainForm : Form
             AddHosts(ip.Text.Trim());
             btn.Enabled = false; btn.Text = "PLAYING..."; WindowState = FormWindowState.Minimized;
             var p = Process.Start(new ProcessStartInfo(game) { WorkingDirectory = Path.GetDirectoryName(game)!, UseShellExecute = true });
-            session.Restart();
             await Task.Run(() => { p?.WaitForExit(); });
         }
         catch (Exception e) { info.Text = e.Message; }
-        finally { session.Stop(); SavePlayTime(); StopServer(); CleanHosts(); WindowState = FormWindowState.Maximized; await LoadClub(); ApplyState(); }
+        finally { StopServer(); CleanHosts(); WindowState = FormWindowState.Normal; await LoadClub(); ApplyState(); }
     }
 
     async Task SelfUpdate()
@@ -604,7 +537,7 @@ class MainForm : Form
             if (!r.IsSuccessStatusCode || txt.Length == 0 || txt == "null") return;
             using var d = JsonDocument.Parse(txt); var o = d.RootElement; if (o.ValueKind != JsonValueKind.Object) return;
             var name = Str(o, "club") ?? ""; if (name.Length == 0) return;
-            club = new Club(Str(o, "persona") ?? dname ?? "", name, Str(o, "abbr") ?? "", Lng(o, "coins"));
+            club = new Club(Str(o, "persona") ?? dname ?? "", name, Str(o, "abbr") ?? "", Lng(o, "coins"), (int)Lng(o, "cards"), (int)Lng(o, "division"));
         }
         catch { }
     }

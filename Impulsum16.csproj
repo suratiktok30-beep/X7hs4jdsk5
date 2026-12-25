@@ -8,7 +8,6 @@
     <RootNamespace>Impulsum16</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ApplicationIcon>icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -19,6 +18,6 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="bg.jpg;p1.jpg;p2.jpg;p3.jpg;logo.png;coin.png" />
+    <EmbeddedResource Include="bg.jpg;p1.jpg;p2.jpg;p3.jpg;logo.png" />
   </ItemGroup>
 </Project>
